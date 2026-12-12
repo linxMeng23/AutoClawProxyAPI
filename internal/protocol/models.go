@@ -36,11 +36,11 @@ type rawModelEntry struct {
 }
 
 type rawModelConfigResp struct {
-	Code   *int64          `json:"code"`
-	Msg    string          `json:"msg"`
-	Models []rawModelEntry `json:"models"`
+	Code   *int64            `json:"code"`
+	Msg    string            `json:"msg"`
+	Models []json.RawMessage `json:"models"`
 	Data   struct {
-		Models []rawModelEntry `json:"models"`
+		Models []json.RawMessage `json:"models"`
 	} `json:"data"`
 }
 
@@ -105,11 +105,25 @@ func ParseModelsConfigJSON(raw []byte, httpStatus int, region Region) ([]ModelMe
 		return nil, fmt.Errorf("上游 %s 模型目录返回 0 个模型", region.DisplayName())
 	}
 	out := make([]ModelMeta, 0, len(entries))
-	for _, e := range entries {
+	seen := make(map[string]struct{}, len(entries))
+	for _, entry := range entries {
+		// 同一份目录中可以混用字符串 ID 和带元信息的模型对象。
+		var e rawModelEntry
+		if len(entry) > 0 && entry[0] == '"' {
+			if err := json.Unmarshal(entry, &e.ID); err != nil {
+				continue
+			}
+		} else if err := json.Unmarshal(entry, &e); err != nil {
+			continue
+		}
 		id := strings.TrimSpace(e.ID)
 		if id == "" {
 			continue
 		}
+		if _, exists := seen[id]; exists {
+			continue
+		}
+		seen[id] = struct{}{}
 		name := strings.TrimSpace(e.Name)
 		if name == "" {
 			name = id

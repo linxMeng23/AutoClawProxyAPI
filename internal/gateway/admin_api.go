@@ -15,8 +15,11 @@ import (
 	"autoclaw2api/internal/proxypool"
 )
 
-func (s *Server) handleAdminOverview(w http.ResponseWriter, _ *http.Request) {
+func (s *Server) handleAdminOverview(w http.ResponseWriter, r *http.Request) {
 	cfg := s.cfgMgr.Get()
+	if srv, ok := r.Context().Value(http.ServerContextKey).(*http.Server); ok && srv != nil && srv.Addr != "" {
+		cfg.Listen = srv.Addr
+	}
 	stats := s.pool.Stats()
 	models := s.router.ListOpenAIModels()
 	proxySnap := s.proxyMgr.Snapshot()

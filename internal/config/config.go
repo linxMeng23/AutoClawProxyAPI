@@ -541,9 +541,20 @@ func (m *Manager) saveLocked() error {
 		return err
 	}
 	data = append(data, '\n')
-	tmp := m.path + ".tmp"
-	if err := os.WriteFile(tmp, data, 0o600); err != nil {
+	// 在目标目录中独占创建临时文件，避免复用已有文件及其权限。
+	tmp, err := os.CreateTemp(filepath.Dir(m.path), ".autoclaw-config-*.tmp")
+	if err != nil {
 		return err
 	}
-	return os.Rename(tmp, m.path)
+	_, err = tmp.Write(data)
+	if closeErr := tmp.Close(); err == nil {
+		err = closeErr
+	}
+	if err == nil {
+		err = os.Rename(tmp.Name(), m.path)
+	}
+	if err != nil {
+		_ = os.Remove(tmp.Name())
+	}
+	return err
 }

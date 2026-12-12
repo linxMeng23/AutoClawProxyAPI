@@ -150,6 +150,37 @@ func TestClassifyErrorLevels(t *testing.T) {
 	}
 }
 
+func TestParseModelsConfigMixedEntries(t *testing.T) {
+	const entries = `[" alpha ", {"id":"beta","name":"Beta","input":["image"],"contextWindow":8000,"maxTokens":1200,"creditConsumptionLevel":2}, "beta", "", false, null, 7, [], {"id":5}]`
+	for _, raw := range []string{
+		`{"models":` + entries + `}`,
+		`{"code":0,"data":{"models":` + entries + `}}`,
+	} {
+		got, err := ParseModelsConfigJSON([]byte(raw), 200, RegionGlobal)
+		if err != nil || len(got) != 2 {
+			t.Fatalf("混合模型条目解析失败: %+v, err=%v", got, err)
+		}
+		if m := got[0]; m.ID != "alpha" || m.Name != "alpha" || m.Region != RegionGlobal || m.ContextWindow != 128000 || m.MaxOutputTokens != 16384 {
+			t.Errorf("字符串模型的默认元信息异常: %+v", m)
+		}
+		if m := got[1]; m.ID != "beta" || m.Name != "Beta" || !m.SupportsImages || m.ContextWindow != 8000 || m.MaxOutputTokens != 1200 || m.CreditLevel != "档位 2" {
+			t.Errorf("对象模型的元信息丢失: %+v", m)
+		}
+	}
+}
+
+func TestParseModelsConfigRejectsInvalidCatalog(t *testing.T) {
+	for _, raw := range []string{`{"models":["  ",null,5,{},{"id":false}]}`, `{"models":"alpha"}`, `{"models":[`} {
+		if _, err := ParseModelsConfigJSON([]byte(raw), 200, RegionCN); err == nil {
+			t.Errorf("不应接受无效目录: %s", raw)
+		}
+	}
+	_, err := ParseModelsConfigJSON([]byte(`{"code":123,"msg":"failure","models":["alpha"]}`), 200, RegionCN)
+	if upstream, ok := err.(*UpstreamError); !ok || upstream.BizCode != 123 {
+		t.Errorf("非零业务码应当保留: %v", err)
+	}
+}
+
 func TestParseModelsConfigBothShapes(t *testing.T) {
 	topLevel := `{"models":[{"id":"glm-5","name":"GLM 5","creditConsumptionLevel":"中","input":["text","image"],"reasoning":true}]}`
 	m1, err := ParseModelsConfigJSON([]byte(topLevel), 200, RegionGlobal)

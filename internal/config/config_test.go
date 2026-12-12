@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -50,6 +51,53 @@ func TestVKeyGenerationAndValidation(t *testing.T) {
 	}
 	if enabled, ok := cfg.ValidateClientAPIKey(""); !enabled || ok {
 		t.Fatalf("配置密钥后空密钥应被拦截")
+	}
+}
+
+func TestConfigSaveUsesPrivateTempFile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.json")
+	const stale = "stale"
+	if err := os.WriteFile(path+".tmp", []byte(stale), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Load(path); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.ReadFile(path + ".tmp"); err != nil || string(got) != stale {
+		t.Errorf("不应覆盖或移走已有的临时文件: %v", err)
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if runtime.GOOS != "windows" && info.Mode().Perm()&0o077 != 0 {
+		t.Errorf("配置文件不应对其他用户开放，实际权限 %o", info.Mode().Perm())
+	}
+}
+
+func TestConfigSaveCleansUpOnRenameFailure(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.json")
+	if err := os.Mkdir(path, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	mgr := &Manager{path: path, cfg: Default()}
+	before := mgr.Get().Listen
+	if _, err := mgr.Update(func(c *Config) error {
+		c.Listen = "127.0.0.1:9043"
+		return nil
+	}); err == nil {
+		t.Fatal("目标为目录，保存应该失败")
+	}
+	if mgr.Get().Listen != before {
+		t.Error("保存失败后应恢复原配置")
+	}
+	files, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(files) != 1 || !files[0].IsDir() {
+		t.Errorf("保存失败后残留临时文件: %v", files)
 	}
 }
 

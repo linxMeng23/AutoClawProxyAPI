@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -22,6 +23,15 @@ import (
 	"autoclaw2api/internal/scheduler"
 )
 
+func startupConfig(cfgMgr *config.Manager, listenOverride string) config.Config {
+	// -listen 只影响本次启动；后续保存其他设置也不应将它写回文件。
+	cfg := cfgMgr.Get()
+	if addr := strings.TrimSpace(listenOverride); addr != "" {
+		cfg.Listen = addr
+	}
+	return cfg
+}
+
 func main() {
 	cfgPath := flag.String("config", "config.json", "配置文件路径（不存在时自动生成默认配置）")
 	listenOverride := flag.String("listen", "", "临时覆盖监听地址（如 0.0.0.0:8080）")
@@ -32,13 +42,7 @@ func main() {
 		fmt.Fprintf(os.Stderr, "[Startup] 加载配置失败: %v\n", err)
 		os.Exit(1)
 	}
-	if *listenOverride != "" {
-		_, _ = cfgMgr.Update(func(c *config.Config) error {
-			c.Listen = *listenOverride
-			return nil
-		})
-	}
-	cfg := cfgMgr.Get()
+	cfg := startupConfig(cfgMgr, *listenOverride)
 
 	logger := logging.New(cfg.LogLevel, 600)
 	proxyMgr, err := proxypool.NewManager(cfg.DataDir, cfg.Proxy, logger)
